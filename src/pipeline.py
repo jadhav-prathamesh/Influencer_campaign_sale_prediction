@@ -1,0 +1,172 @@
+"""Shared model pipeline, prediction helpers and guard rails."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Mapping
+
+import joblib
+import numpy as np
+import pandas as pd
+from sklearn.impute import SimpleImputer
+from sklearn.linear_model import Ridge
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+from src.cleaner import (
+    CORE_FEATURES,
+    TARGET,
+    CampaignDataCleaner,
+    clean_campaign_dataframe,
+    validate_required_columns,
+)
+
+ROOT_DIR = Path(__file__).resolve().parent.parent
+DEFAULT_MODEL_PATH = ROOT_DIR / "model.joblib"
+METRICS_PATH = ROOT_DIR / "metrics.json"
+
+# Input ranges observed in the cleaned training data.
+TRAINING_RANGES: dict[str, tuple[float, float]] = {
+    "Followers": (20_000.0, 200_000.0),
+    "EngagementRate (%)": (0.5, 5.0),
+    "AdSpend (GBP)": (1_000.0, 10_000.0),
+    "ContentQuality": (1.0, 10.0),
+}
+
+DISPLAY_NAMES: dict[str, str] = {
+    "Followers": "Followers",
+    "EngagementRate (%)": "Engagement rate (%)",
+    "AdSpend (GBP)": "Ad spend (£)",
+    "ContentQuality": "Content quality (1–10)",
+}
+
+
+def build_pipeline(alpha: float = 5.0) -> Pipeline:
+    """Clean -> median impute -> standardise -> Ridge."""
+    return Pipeline(
+        steps=[
+            ("cleaner", CampaignDataCleaner(features=CORE_FEATURES)),
+            ("imputer", SimpleImputer(strategy="median")),
+            ("scaler", StandardScaler()),
+            ("model", Ridge(alpha=alpha)),
+        ]
+    )
+
+
+def load_model(path: Path | str = DEFAULT_MODEL_PATH) -> Pipeline:
+    """Load the fitted pipeline saved by train.py."""
+    return joblib.load(path)
+
+
+def load_metrics(path: Path | str = METRICS_PATH) -> dict:
+    """Load the metrics saved by train.py."""
+    with open(path, "r", encoding="utf-8") as fh:
+        return json.load(fh)
+
+
+def raw_coefficients(pipeline: Pipeline) -> dict[str, float]:
+    """Convert standardized Ridge coefficients back to raw input units."""
+    model = pipeline.named_steps["model"]
+    scaler = pipeline.named_steps["scaler"]
+    return {
+        feature: float(coef / scale)
+        for feature, coef, scale in zip(CORE_FEATURES, model.coef_, scaler.scale_)
+    }
+
+
+def predict_from_raw(pipeline: Pipeline, raw_df: pd.DataFrame) -> np.ndarray:
+    """Predict sales units from raw (messy) campaign rows."""
+    validate_required_columns(raw_df)
+    predictions = pipeline.predict(raw_df)
+    return np.clip(np.round(predictions), 0, None).astype(int)
+
+
+def prediction_interval(prediction: float, rmse: float) -> tuple[int, int]:
+    """Approximate ±1 RMSE range, clipped at zero units."""
+    low = max(0, int(round(prediction - rmse)))
+    high = int(round(prediction + rmse))
+    return low, high
+
+
+def format_feature_value(feature: str, value: float) -> str:
+    if feature == "Followers":
+        return f"{value:,.0f}"
+    if feature == "EngagementRate (%)":
+        return f"{value:.1f}%"
+    if feature == "AdSpend (GBP)":
+        return f"£{value:,.0f}"
+    return f"{value:.1f}"
+
+
+def check_input_ranges(values: Mapping[str, float]) -> list[str]:
+    """Return human-readable warnings for single inputs outside training ranges."""
+    warnings: list[str] = []
+    for feature, (low, high) in TRAINING_RANGES.items():
+        value = values.get(feature)
+        if value is None or pd.isna(value):
+            continue
+        label = DISPLAY_NAMES[feature]
+        shown = format_feature_value(feature, float(value))
+        if value < low:
+            warnings.append(
+                f"{label} = {shown} is below the training range "
+                f"({format_feature_value(feature, low)}–{format_feature_value(feature, high)}). "
+                "The prediction is an extrapolation."
+            )
+        elif value > high:
+            warnings.append(
+                f"{label} = {shown} is above the training range "
+                f"({format_feature_value(feature, low)}–{format_feature_value(feature, high)}). "
+                "The prediction is an extrapolation."
+            )
+    return warnings
+
+
+def batch_range_check(df: pd.DataFrame) -> tuple[pd.Series, list[str]]:
+    """Flag rows outside training ranges after cleaning.
+
+    Returns a boolean Series aligned to df.index and per-feature warnings.
+    """
+    cleaned = clean_campaign_dataframe(df)
+    any_outside = pd.Series(False, index=df.index)
+    warnings: list[str] = []
+
+    for feature, (low, high) in TRAINING_RANGES.items():
+        values = cleaned[feature]
+        below = values < low
+        above = values > high
+        any_outside = any_outside | (below | above).fillna(False)
+        n_below = int(below.fillna(False).sum())
+        n_above = int(above.fillna(False).sum())
+        if not (n_below or n_above):
+            continue
+        parts = []
+        if n_below:
+            parts.append(f"{n_below:,} row(s) below {format_feature_value(feature, low)}")
+        if n_above:
+            parts.append(f"{n_above:,} row(s) above {format_feature_value(feature, high)}")
+        warnings.append(
+            f"{DISPLAY_NAMES[feature]}: " + " and ".join(parts) + "."
+        )
+
+    return any_outside.astype(bool), warnings
+
+
+# Re-exported for convenience when importing from src.pipeline
+__all__ = [
+    "CORE_FEATURES",
+    "TARGET",
+    "DEFAULT_MODEL_PATH",
+    "METRICS_PATH",
+    "TRAINING_RANGES",
+    "DISPLAY_NAMES",
+    "build_pipeline",
+    "load_model",
+    "load_metrics",
+    "raw_coefficients",
+    "predict_from_raw",
+    "prediction_interval",
+    "check_input_ranges",
+    "batch_range_check",
+]

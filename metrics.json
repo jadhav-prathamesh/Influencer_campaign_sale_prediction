@@ -1,0 +1,172 @@
+{
+  "target": "Sales (Units)",
+  "features": [
+    "Followers",
+    "EngagementRate (%)",
+    "AdSpend (GBP)",
+    "ContentQuality"
+  ],
+  "model_type": "Ridge regression",
+  "alpha": 0.001,
+  "cv_folds": 5,
+  "random_state": 42,
+  "train_rows": 8000,
+  "cv_rmse": 1998.5797148918177,
+  "cv_rmse_std": 38.155800895674105,
+  "cv_mae": 1591.6086483406375,
+  "cv_mae_std": 35.55074573767772,
+  "cv_r2": 0.49290910323040593,
+  "cv_r2_std": 0.020752031543273246,
+  "fold_metrics": [
+    {
+      "fold": 1,
+      "rmse": 2037.9613899004546,
+      "mae": 1628.7787244126428,
+      "r2": 0.4773023342687769
+    },
+    {
+      "fold": 2,
+      "rmse": 1974.4045313432202,
+      "mae": 1561.314250335803,
+      "r2": 0.5183029439483535
+    },
+    {
+      "fold": 3,
+      "rmse": 2023.2979095520611,
+      "mae": 1614.5628382335003,
+      "r2": 0.48791883804156466
+    },
+    {
+      "fold": 4,
+      "rmse": 2021.837682194363,
+      "mae": 1615.7328432056458,
+      "r2": 0.4657275579065927
+    },
+    {
+      "fold": 5,
+      "rmse": 1935.397061468988,
+      "mae": 1537.6545855155955,
+      "r2": 0.5152938419867418
+    }
+  ],
+  "alpha_search": [
+    {
+      "alpha": 0.001,
+      "cv_rmse": 1998.5797148918177,
+      "cv_rmse_std": 38.155800895674105
+    },
+    {
+      "alpha": 0.01,
+      "cv_rmse": 1998.5797153075641,
+      "cv_rmse_std": 38.15579936528683
+    },
+    {
+      "alpha": 0.1,
+      "cv_rmse": 1998.5797196750416,
+      "cv_rmse_std": 38.15578405260352
+    },
+    {
+      "alpha": 0.5,
+      "cv_rmse": 1998.579743705132,
+      "cv_rmse_std": 38.155715802456484
+    },
+    {
+      "alpha": 1.0,
+      "cv_rmse": 1998.5797843445034,
+      "cv_rmse_std": 38.15563004505853
+    },
+    {
+      "alpha": 5.0,
+      "cv_rmse": 1998.5805328831302,
+      "cv_rmse_std": 38.154926232940966
+    },
+    {
+      "alpha": 10.0,
+      "cv_rmse": 1998.582523987709,
+      "cv_rmse_std": 38.15400225777413
+    },
+    {
+      "alpha": 25.0,
+      "cv_rmse": 1998.5954811067193,
+      "cv_rmse_std": 38.15093848391398
+    },
+    {
+      "alpha": 50.0,
+      "cv_rmse": 1998.6400315566782,
+      "cv_rmse_std": 38.144877187044266
+    },
+    {
+      "alpha": 100.0,
+      "cv_rmse": 1998.8128328264233,
+      "cv_rmse_std": 38.1293039509561
+    }
+  ],
+  "standardized_coefficients": {
+    "Followers": 1496.6652583834482,
+    "EngagementRate (%)": 232.30291287787327,
+    "AdSpend (GBP)": 1158.2788940545067,
+    "ContentQuality": 488.9720201353153
+  },
+  "raw_coefficients": {
+    "Followers": 0.050493520730926715,
+    "EngagementRate (%)": 179.94694231063497,
+    "AdSpend (GBP)": 0.7932324210891815,
+    "ContentQuality": 189.40192573926956
+  },
+  "relative_importance_pct": {
+    "Followers": 44.32962495925995,
+    "EngagementRate (%)": 6.880563938487186,
+    "AdSpend (GBP)": 34.306982596176304,
+    "ContentQuality": 14.482828506076551
+  },
+  "intercept_standardized_space": 10544.674375,
+  "intercept_raw_space": -12.799513869935254,
+  "imputer_medians": {
+    "Followers": 99951.0,
+    "EngagementRate (%)": 2.799485563704541,
+    "AdSpend (GBP)": 5006.147656175787,
+    "ContentQuality": 5.468785501417298
+  },
+  "feature_scales": {
+    "Followers": 29640.738786249014,
+    "EngagementRate (%)": 1.2909522656787262,
+    "AdSpend (GBP)": 1460.2011507095017,
+    "ContentQuality": 2.581663402981623
+  },
+  "training_ranges": {
+    "Followers": [
+      20000.0,
+      200000.0
+    ],
+    "EngagementRate (%)": [
+      0.5,
+      5.0
+    ],
+    "AdSpend (GBP)": [
+      1000.0,
+      10000.0
+    ],
+    "ContentQuality": [
+      1.0,
+      10.0
+    ]
+  },
+  "target_mean": 10544.674375,
+  "target_std": 2808.151485085653,
+  "target_min": 590.0,
+  "target_max": 20263.0,
+  "cleaned_missing_values_in_train": {
+    "Followers": 165,
+    "EngagementRate (%)": 163,
+    "AdSpend (GBP)": 165,
+    "ContentQuality": 160
+  },
+  "versions": {
+    "python": "3.13.14",
+    "scikit-learn": "1.8.0",
+    "pandas": "3.0.2",
+    "numpy": "2.4.4",
+    "joblib": "1.5.3"
+  },
+  "generated_at_utc": "2026-12-23T17:40:31+00:00"
+}

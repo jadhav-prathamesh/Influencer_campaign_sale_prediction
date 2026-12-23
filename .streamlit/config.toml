@@ -1,0 +1,36 @@
+# Vercel-inspired dark theme: pitch-black canvas, subtle borders, bright blue accent.
+[theme]
+base = "dark"
+primaryColor = "#0070f3"
+backgroundColor = "#000000"
+secondaryBackgroundColor = "#0a0a0a"
+codeBackgroundColor = "#0a0a0a"
+textColor = "#ededed"
+linkColor = "#3291ff"
+borderColor = "#262626"
+showWidgetBorder = true
+showSidebarBorder = false
+baseRadius = "12px"
+buttonRadius = "10px"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&display=swap"
+codeFontSize = "0.85rem"
+codeTextColor = "#ededed"
+baseFontSize = 15
+baseFontWeight = 400
+headingFontSizes = ["34px", "24px", "20px", "16px", "14px", "12px"]
+headingFontWeights = [600, 600, 600, 600, 500, 500]
+linkUnderline = false
+dataframeBorderColor = "#262626"
+dataframeHeaderBackgroundColor = "#0a0a0a"
+chartCategoricalColors = ["#3291ff", "#50e3c2", "#8b5cf6", "#ff0080", "#f5a623", "#00c853", "#a1a1aa"]
+chartSequentialColors = ["#0a0a0a", "#0f2744", "#123f73", "#1559a3", "#1a72cf", "#3291ff", "#5aa9ff", "#8bc3ff", "#c2e0ff", "#ffffff"]
+
+blueColor = "#3291ff"
+greenColor = "#00c853"
+yellowColor = "#f5a623"
+orangeColor = "#ff8a00"
+redColor = "#ff4d4f"
+violetColor = "#8b5cf6"
+grayColor = "#a1a1aa"
