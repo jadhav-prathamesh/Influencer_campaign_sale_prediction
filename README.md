@@ -1,5 +1,7 @@
 # Influencer Campaign Sales Prediction
 
+**[Live app](https://influencer-campaign-sales.streamlit.app)** · [Source on GitHub](https://github.com/jadhav-prathamesh/Influencer_campaign_sale_prediction)
+
 A deployable Streamlit app that predicts product units sold from influencer campaign attributes. It packages the notebook analysis into a reusable pipeline:
 
 `CampaignDataCleaner -> SimpleImputer(strategy="median") -> StandardScaler -> Ridge`
@@ -108,6 +110,10 @@ Covers `%` and `£` formatting, commas, followers recorded in thousands, negativ
 - `ID`, `Timestamp` and `Notes` are ignored by the model.
 
 ## Deploy to Streamlit Community Cloud
+
+This app is deployed at **https://influencer-campaign-sales.streamlit.app** from the `main` branch with entrypoint `app.py` and Python 3.13.
+
+To deploy your own copy:
 
 1. Push this project to a GitHub repository (public, or private on a plan that allows it). Make sure `app.py`, `src/`, `model.joblib`, `metrics.json`, `requirements.txt` and `.gitignore` are included; keep `.venv/` and `.streamlit/secrets.toml` out (already ignored).
 
