@@ -9,6 +9,7 @@ import altair as alt
 import numpy as np
 import pandas as pd
 import streamlit as st
+from sklearn.model_selection import KFold, cross_val_predict
 
 from src.cleaner import (
     CORE_FEATURES,
@@ -21,7 +22,9 @@ from src.cleaner import (
 from src.pipeline import (
     DISPLAY_NAMES,
     batch_range_check,
+    build_pipeline,
     check_input_ranges,
+    feature_contributions,
     format_feature_value,
     load_metrics,
     load_model,
@@ -31,6 +34,16 @@ from src.pipeline import (
 
 ROOT_DIR = Path(__file__).resolve().parent
 TRAIN_PATH = ROOT_DIR / "messy_train_data.csv"
+SAMPLE_TEST_PATH = ROOT_DIR / "messy_test_data.csv"
+
+PRESETS = {
+    "Average campaign": (100_000, 2.8, 5_000.0, 5.5),
+    "High-reach creator": (180_000, 4.2, 8_500.0, 8.5),
+    "Low-budget test": (35_000, 1.5, 1_500.0, 3.5),
+}
+
+INTERVAL_68 = "~68% (±1 RMSE)"
+INTERVAL_90 = "90% (empirical)"
 
 # Vercel-inspired chart palette (pairs with .streamlit/config.toml).
 BLUE = "#3291ff"
@@ -73,13 +86,24 @@ def get_metrics() -> dict:
 
 
 @st.cache_data(show_spinner=False, max_entries=1)
-def get_training_scatter() -> pd.DataFrame:
+def get_oof_diagnostics() -> pd.DataFrame:
     raw = pd.read_csv(TRAIN_PATH)
-    predictions = predict_from_raw(get_model(), raw)
+    metrics = get_metrics()
+    X = raw.drop(columns=[TARGET])
+    y = raw[TARGET].astype(float)
+    cv = KFold(
+        n_splits=int(metrics.get("cv_folds", 5)),
+        shuffle=True,
+        random_state=int(metrics.get("random_state", 42)),
+    )
+    oof_pred = cross_val_predict(
+        build_pipeline(alpha=float(metrics["alpha"])), X, y, cv=cv, n_jobs=-1
+    )
     frame = pd.DataFrame(
         {
-            "Actual": raw[TARGET].astype(float),
-            "Predicted": predictions.astype(float),
+            "Actual": y.to_numpy(dtype=float),
+            "Predicted": oof_pred.astype(float),
+            "Residual": y.to_numpy(dtype=float) - oof_pred.astype(float),
         }
     )
     if len(frame) > 1_200:
@@ -87,8 +111,15 @@ def get_training_scatter() -> pd.DataFrame:
     return frame.reset_index(drop=True)
 
 
+@st.cache_data(show_spinner=False, max_entries=1)
+def get_sample_test_bytes() -> bytes | None:
+    if SAMPLE_TEST_PATH.exists():
+        return SAMPLE_TEST_PATH.read_bytes()
+    return None
+
+
 @st.cache_data(show_spinner="Cleaning data and scoring campaigns...", max_entries=5)
-def score_batch(file_bytes: bytes) -> dict:
+def score_batch(file_bytes: bytes, source_name: str = "uploaded.csv") -> dict:
     try:
         raw = pd.read_csv(io.BytesIO(file_bytes))
     except Exception as exc:  # malformed CSV, encoding issues, etc.
@@ -108,6 +139,9 @@ def score_batch(file_bytes: bytes) -> dict:
     model = get_model()
     metrics = get_metrics()
     rmse = float(metrics["cv_rmse"])
+    diag = metrics.get("residual_diagnostics") or {}
+    clean_rmse = float(diag.get("clean_rows_rmse", rmse))
+    imputed_rmse = float(diag.get("imputed_rows_rmse", rmse))
     active_ranges = {
         feature: (float(bounds[0]), float(bounds[1]))
         for feature, bounds in metrics["training_ranges"].items()
@@ -115,8 +149,10 @@ def score_batch(file_bytes: bytes) -> dict:
 
     cleaned = clean_campaign_dataframe(raw)
     predictions = predict_from_raw(model, raw)
-    low = np.maximum(0, np.round(predictions - rmse)).astype(int)
-    high = np.round(predictions + rmse).astype(int)
+    imputed_per_row = cleaned[CORE_FEATURES].isna().sum(axis=1).astype(int)
+    row_half_width = np.where(imputed_per_row > 0, imputed_rmse, clean_rmse)
+    low = np.maximum(0, np.round(predictions - row_half_width)).astype(int)
+    high = np.round(predictions + row_half_width).astype(int)
     outside, range_warnings = batch_range_check(
         cleaned, already_cleaned=True, ranges=active_ranges
     )
@@ -129,6 +165,7 @@ def score_batch(file_bytes: bytes) -> dict:
     result["Predicted sales (units)"] = predictions
     result["Approx. low (units)"] = low
     result["Approx. high (units)"] = high
+    result["Imputed features"] = imputed_per_row
     result["Outside training range"] = np.where(outside, "Yes", "No")
     for col in raw.columns:
         if col not in CORE_FEATURES and col != "ID" and col not in result.columns:
@@ -159,7 +196,11 @@ def score_batch(file_bytes: bytes) -> dict:
         "warnings": range_warnings,
         "rows": int(len(raw)),
         "outside_count": int(outside.sum()),
+        "imputed_rows_count": int((imputed_per_row > 0).sum()),
         "imputed": imputed,
+        "source_name": source_name,
+        "clean_rmse": clean_rmse,
+        "imputed_rmse": imputed_rmse,
     }
 
 
@@ -479,6 +520,253 @@ def build_scatter_chart(scatter_df: pd.DataFrame):
     return alt.layer(identity, points).resolve_scale(x="shared", y="shared")
 
 
+def build_contribution_chart(decomp: dict):
+    rows = [
+        {
+            "Feature": CHART_LABELS[feature],
+            "Contribution": float(decomp["contributions"][feature]),
+            "Direction": "Above average" if decomp["contributions"][feature] >= 0 else "Below average",
+            "Label": f"{decomp['contributions'][feature]:+,.0f}",
+        }
+        for feature in CORE_FEATURES
+    ]
+    df = pd.DataFrame(rows)
+    max_abs = max(float(df["Contribution"].abs().max()), 150.0)
+    pad = max_abs * 0.28
+    x_scale = alt.Scale(domain=[-(max_abs + pad), max_abs + pad], nice=False)
+    order = df.reindex(df["Contribution"].abs().sort_values(ascending=False).index)["Feature"].tolist()
+
+    zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(
+        color=MUTED, strokeWidth=1.2, opacity=0.7
+    ).encode(x=alt.X("x:Q", scale=x_scale))
+    bars = (
+        alt.Chart(df)
+        .mark_bar(cornerRadius=4, size=24)
+        .encode(
+            y=alt.Y(
+                "Feature:N",
+                sort=order,
+                title=None,
+                axis=alt.Axis(
+                    labelColor=TEXT,
+                    labelFontSize=12,
+                    labelFontWeight=500,
+                    grid=False,
+                    domain=False,
+                    tickSize=0,
+                    labelPadding=8,
+                ),
+            ),
+            x=alt.X(
+                "Contribution:Q",
+                scale=x_scale,
+                title="Contribution vs average campaign (units)",
+                axis=alt.Axis(
+                    format="+,.0f",
+                    tickCount=5,
+                    gridColor=GRID,
+                    labelColor=MUTED,
+                    titleColor=MUTED,
+                    domain=False,
+                    tickColor=BORDER,
+                ),
+            ),
+            color=alt.Color(
+                "Direction:N",
+                title=None,
+                scale=alt.Scale(
+                    domain=["Above average", "Below average"], range=[BLUE, AMBER]
+                ),
+                legend=alt.Legend(orient="top", title=None),
+            ),
+            tooltip=[
+                alt.Tooltip(field="Feature", type="nominal", title="Feature"),
+                alt.Tooltip(field="Contribution", type="quantitative", title="Units vs baseline", format="+,.0f"),
+            ],
+        )
+    )
+    pos_labels = (
+        alt.Chart(df[df["Contribution"] >= 0])
+        .mark_text(align="left", dx=6, color=TEXT, fontSize=11, fontWeight=600)
+        .encode(
+            y=alt.Y("Feature:N", sort=order),
+            x=alt.X("Contribution:Q", scale=x_scale),
+            text="Label:N",
+        )
+    )
+    neg_labels = (
+        alt.Chart(df[df["Contribution"] < 0])
+        .mark_text(align="right", dx=-6, color=TEXT, fontSize=11, fontWeight=600)
+        .encode(
+            y=alt.Y("Feature:N", sort=order),
+            x=alt.X("Contribution:Q", scale=x_scale),
+            text="Label:N",
+        )
+    )
+    return alt.layer(zero, bars, pos_labels, neg_labels).resolve_scale(x="shared", y="shared")
+
+
+def build_benchmark_chart(benchmark: list[dict]):
+    df = pd.DataFrame(benchmark).copy()
+    df["Group"] = np.where(
+        df["selected"],
+        "Selected (Ridge)",
+        np.where(df["model"].str.contains("Dummy"), "Baseline", "Other candidate"),
+    )
+    order = df.sort_values("rmse", ascending=True)["model"].tolist()
+    min_rmse = float(df["rmse"].min())
+    max_rmse = float(df["rmse"].max())
+    x_scale = alt.Scale(domain=[max(0.0, min_rmse - 120), max_rmse + 220], nice=False)
+    bars = (
+        alt.Chart(df)
+        .mark_bar(cornerRadiusEnd=5, size=20)
+        .encode(
+            y=alt.Y(
+                "model:N",
+                sort=order,
+                title=None,
+                axis=alt.Axis(
+                    labelColor=TEXT,
+                    labelFontSize=11.5,
+                    labelFontWeight=500,
+                    labelLimit=210,
+                    grid=False,
+                    domain=False,
+                    tickSize=0,
+                    labelPadding=8,
+                ),
+            ),
+            x=alt.X(
+                "rmse:Q",
+                title="5-fold CV RMSE (units — lower is better)",
+                scale=x_scale,
+                axis=alt.Axis(
+                    format=",.0f",
+                    tickCount=5,
+                    gridColor=GRID,
+                    labelColor=MUTED,
+                    titleColor=MUTED,
+                    domain=False,
+                    tickColor=BORDER,
+                ),
+            ),
+            color=alt.Color(
+                "Group:N",
+                title=None,
+                scale=alt.Scale(
+                    domain=["Selected (Ridge)", "Other candidate", "Baseline"],
+                    range=[CYAN, BLUE, MUTED],
+                ),
+                legend=alt.Legend(orient="top", title=None),
+            ),
+            tooltip=[
+                alt.Tooltip(field="model", type="nominal", title="Model"),
+                alt.Tooltip(field="rmse", type="quantitative", title="CV RMSE", format=",.1f"),
+                alt.Tooltip(field="mae", type="quantitative", title="CV MAE", format=",.1f"),
+                alt.Tooltip(field="r2", type="quantitative", title="CV R²", format=".4f"),
+            ],
+        )
+    )
+    labels = (
+        alt.Chart(df)
+        .mark_text(align="left", dx=6, color=TEXT, fontSize=11, fontWeight=600)
+        .encode(
+            y=alt.Y("model:N", sort=order),
+            x=alt.X("rmse:Q", scale=x_scale),
+            text=alt.Text("rmse:Q", format=",.0f"),
+        )
+    )
+    return alt.layer(bars, labels).resolve_scale(x="shared", y="shared")
+
+
+def build_residual_scatter(diag_df: pd.DataFrame):
+    zero_line = (
+        alt.Chart(pd.DataFrame({"y": [0]}))
+        .mark_rule(color=CYAN, strokeDash=[5, 4], strokeWidth=1.5)
+        .encode(y="y:Q")
+    )
+    points = (
+        alt.Chart(diag_df)
+        .mark_circle(size=24, color=BLUE, opacity=0.35)
+        .encode(
+            x=alt.X(
+                "Predicted:Q",
+                title="Out-of-fold predicted sales (units)",
+                scale=alt.Scale(zero=False, nice=True),
+                axis=alt.Axis(
+                    format="~s",
+                    tickCount=5,
+                    gridColor=GRID,
+                    labelColor=MUTED,
+                    titleColor=MUTED,
+                    domain=False,
+                    tickColor=BORDER,
+                ),
+            ),
+            y=alt.Y(
+                "Residual:Q",
+                title="Residual (Actual − Predicted)",
+                axis=alt.Axis(
+                    format="~s",
+                    tickCount=5,
+                    gridColor=GRID,
+                    labelColor=MUTED,
+                    titleColor=MUTED,
+                    domain=False,
+                    tickColor=BORDER,
+                ),
+            ),
+            tooltip=[
+                alt.Tooltip(field="Predicted", type="quantitative", title="Predicted", format=",.0f"),
+                alt.Tooltip(field="Actual", type="quantitative", title="Actual", format=",.0f"),
+                alt.Tooltip(field="Residual", type="quantitative", title="Residual", format="+,.0f"),
+            ],
+        )
+    )
+    return alt.layer(zero_line, points).resolve_scale(x="shared", y="shared")
+
+
+def build_residual_histogram(diag_df: pd.DataFrame):
+    zero_line = (
+        alt.Chart(pd.DataFrame({"x": [0]}))
+        .mark_rule(color=CYAN, strokeDash=[5, 4], strokeWidth=1.5)
+        .encode(x="x:Q")
+    )
+    bars = (
+        alt.Chart(diag_df)
+        .mark_bar(color=BLUE, cornerRadiusEnd=4, opacity=0.88)
+        .encode(
+            x=alt.X(
+                "Residual:Q",
+                bin=alt.Bin(maxbins=32),
+                title="Out-of-fold residual (units)",
+                axis=alt.Axis(
+                    format="~s",
+                    grid=False,
+                    labelColor=MUTED,
+                    titleColor=MUTED,
+                    domainColor=BORDER,
+                    tickColor=BORDER,
+                ),
+            ),
+            y=alt.Y(
+                "count():Q",
+                title="Campaigns",
+                axis=alt.Axis(
+                    tickCount=4,
+                    gridColor=GRID,
+                    labelColor=MUTED,
+                    titleColor=MUTED,
+                    domain=False,
+                    tickColor=BORDER,
+                ),
+            ),
+            tooltip=[alt.Tooltip(field="count()", type="quantitative", title="Campaigns")],
+        )
+    )
+    return alt.layer(bars, zero_line).resolve_scale(x="shared", y="shared")
+
+
 def build_batch_histogram(result: pd.DataFrame):
     hist_df = pd.DataFrame({"Predicted": result["Predicted sales (units)"].astype(float)})
     return (
@@ -619,24 +907,52 @@ tab_single, tab_batch, tab_insights = st.tabs(
     ["Single prediction", "Batch predictions", "Model insights"]
 )
 
+def _apply_preset(preset_name: str) -> None:
+    f_val, e_val, s_val, q_val = PRESETS[preset_name]
+    st.session_state["input_followers"] = f_val
+    st.session_state["input_engagement"] = e_val
+    st.session_state["input_ad_spend"] = s_val
+    st.session_state["input_quality"] = q_val
+
+
+# Ensure preset widget keys have initial defaults once.
+for _key, _default in zip(
+    ("input_followers", "input_engagement", "input_ad_spend", "input_quality"),
+    PRESETS["Average campaign"],
+):
+    st.session_state.setdefault(_key, _default)
+
 # ---------------------------------------------------------------------------
 # Tab 1: Single prediction
 # ---------------------------------------------------------------------------
 with tab_single:
     with st.container(border=True):
-        st.markdown("**Campaign inputs**")
-        st.caption(
-            "Adjust the four levers and the prediction updates instantly. "
-            "Values outside the training ranges are flagged as extrapolations."
-        )
+        header_l, header_r = st.columns([1.2, 1.3], vertical_alignment="center")
+        with header_l:
+            st.markdown("**Campaign inputs**")
+            st.caption(
+                "Adjust the four levers and the prediction updates instantly."
+            )
+        with header_r:
+            p_cols = st.columns(len(PRESETS), gap="small")
+            for p_col, preset_name in zip(p_cols, PRESETS):
+                with p_col:
+                    st.button(
+                        preset_name,
+                        key=f"preset_{preset_name}",
+                        on_click=_apply_preset,
+                        args=(preset_name,),
+                        width="stretch",
+                    )
+
         c1, c2, c3, c4 = st.columns(4, gap="medium")
         with c1:
             followers = st.number_input(
                 "Followers",
                 min_value=0,
                 max_value=10_000_000,
-                value=100_000,
                 step=1_000,
+                key="input_followers",
                 help=(
                     "Total followers at campaign time. Values under 1,000 are "
                     "treated as recorded in thousands (e.g. 85 becomes 85,000)."
@@ -647,27 +963,27 @@ with tab_single:
                 "Engagement rate (%)",
                 min_value=0.0,
                 max_value=100.0,
-                value=2.8,
                 step=0.1,
                 format="%.2f",
+                key="input_engagement",
             )
         with c3:
             ad_spend = st.number_input(
                 "Ad spend (£)",
                 min_value=0.0,
                 max_value=1_000_000.0,
-                value=5_000.0,
                 step=100.0,
                 format="%.2f",
+                key="input_ad_spend",
             )
         with c4:
             quality = st.number_input(
                 "Content quality (1-10)",
                 min_value=0.0,
                 max_value=10.0,
-                value=5.5,
                 step=0.1,
                 format="%.1f",
+                key="input_quality",
             )
         st.caption(
             "The same cleaning rules as batch uploads apply: invalid or extreme "
@@ -683,22 +999,62 @@ with tab_single:
     raw_single = pd.DataFrame([raw_values])
     cleaned_single = clean_campaign_dataframe(raw_single)
     prediction = int(predict_from_raw(model, raw_single)[0])
-    low, high = prediction_interval(prediction, rmse)
+    decomp = feature_contributions(model, raw_single)
 
     imputer_medians = metrics["imputer_medians"]
+    imputed_features = [
+        feature for feature in CORE_FEATURES if pd.isna(cleaned_single.loc[0, feature])
+    ]
+    has_imputed = bool(imputed_features)
+
+    diag = metrics.get("residual_diagnostics") or {}
+    interval_choice = (
+        st.segmented_control(
+            "Uncertainty band",
+            options=[INTERVAL_68, INTERVAL_90],
+            default=INTERVAL_68,
+            key="interval_choice",
+        )
+        or INTERVAL_68
+    )
+    if interval_choice == INTERVAL_90:
+        if has_imputed:
+            half_width = float(diag.get("imputed_rows_q90_abs_error", diag.get("oof_q90_abs_error", 1.645 * rmse)))
+        else:
+            half_width = float(diag.get("clean_rows_q90_abs_error", diag.get("oof_q90_abs_error", 1.645 * rmse)))
+        band_note = (
+            f"Empirical 90% out-of-fold interval (±{half_width:,.0f} units"
+            + (", wider for imputed input" if has_imputed else "")
+            + ")."
+        )
+    else:
+        if has_imputed and "imputed_rows_rmse" in diag:
+            half_width = float(diag["imputed_rows_rmse"])
+            band_note = (
+                f"Imputed-row CV RMSE (±{half_width:,.0f} units, ~16% wider than clean rows "
+                f"at ±{float(diag.get('clean_rows_rmse', rmse)):,.0f} units)."
+            )
+        else:
+            half_width = float(diag.get("clean_rows_rmse", rmse)) if diag else rmse
+            cov = float(diag.get("oof_coverage_pm_rmse_pct", 68.2))
+            band_note = (
+                f"Point estimate ±{'clean-row ' if diag else 'CV '}RMSE "
+                f"(±{half_width:,.0f} units; overall ±CV RMSE covers {cov:.1f}% out-of-fold)."
+            )
+    low, high = prediction_interval(prediction, half_width)
+
     cleaning_notes: list[str] = []
     if 0 < raw_values["Followers"] < FOLLOWERS_THOUSANDS_CEILING:
         cleaning_notes.append(
             f"Followers = {raw_values['Followers']:,.0f} was treated as recorded in thousands "
             f"({cleaned_single.loc[0, 'Followers']:,.0f})."
         )
-    for feature in CORE_FEATURES:
-        if pd.isna(cleaned_single.loc[0, feature]):
-            cleaning_notes.append(
-                f"{DISPLAY_NAMES[feature]} = {format_feature_value(feature, raw_values[feature])} "
-                "is outside the valid cleaning bounds and was replaced with the training median "
-                f"({format_feature_value(feature, float(imputer_medians[feature]))})."
-            )
+    for feature in imputed_features:
+        cleaning_notes.append(
+            f"{DISPLAY_NAMES[feature]} = {format_feature_value(feature, raw_values[feature])} "
+            "is outside the valid cleaning bounds and was replaced with the training median "
+            f"({format_feature_value(feature, float(imputer_medians[feature]))})."
+        )
 
     cleaned_values = {
         feature: float(cleaned_single.loc[0, feature])
@@ -721,32 +1077,46 @@ with tab_single:
     with res_left:
         with st.container(border=True):
             st.metric("Predicted sales", f"{prediction:,} units")
-            if range_warnings:
-                st.badge(
-                    "Extrapolation",
-                    icon=":material/warning:",
-                    color="orange",
-                )
-            else:
-                st.badge(
-                    "Within training range",
-                    icon=":material/check_circle:",
-                    color="green",
-                )
+            with st.container(horizontal=True):
+                if range_warnings:
+                    st.badge(
+                        "Extrapolation",
+                        icon=":material/warning:",
+                        color="orange",
+                    )
+                else:
+                    st.badge(
+                        "Within training range",
+                        icon=":material/check_circle:",
+                        color="green",
+                    )
+                if has_imputed:
+                    st.badge(
+                        f"{len(imputed_features)} imputed",
+                        icon=":material/healing:",
+                        color="violet",
+                    )
             st.caption("Point estimate from the tuned Ridge pipeline.")
     with res_right:
         with st.container(border=True):
             st.metric("Approximate range", f"{low:,} – {high:,} units")
-            st.caption(
-                f"Point estimate ± CV RMSE ({rmse:,.0f} units, read from "
-                "`metrics.json`). This is an approximate 1-sigma band, not a guarantee."
-            )
+            st.caption(band_note)
+
+    st.space("small")
+    with st.container(border=True):
+        st.markdown("**Why this prediction? (exact linear breakdown)**")
+        render_chart(build_contribution_chart(decomp), height=225)
+        st.caption(
+            f"Baseline average campaign: **{decomp['baseline']:,.0f} units** "
+            f"+ feature adjustments (**{decomp['raw_prediction'] - decomp['baseline']:+,.0f} units**) "
+            f"= **{decomp['raw_prediction']:,.0f} units** *(clipped/rounded to {prediction:,})*."
+        )
 
     st.space("small")
     st.markdown("#### Sales sensitivity")
     st.caption(
         "How predicted sales move as one input changes across the training range, "
-        "holding the other inputs fixed. The shaded band is the approximate ±CV RMSE range."
+        f"holding the other inputs fixed. Shaded band reflects the selected {interval_choice} interval."
     )
 
     effective_row = cleaned_single[CORE_FEATURES].fillna(
@@ -763,14 +1133,14 @@ with tab_single:
         effective_inputs,
         "Followers",
         np.linspace(followers_lo, followers_hi, 31),
-        rmse,
+        half_width,
     )
     spend_df = build_sensitivity_data(
         model,
         effective_inputs,
         "AdSpend (GBP)",
         np.linspace(spend_lo, spend_hi, 31),
-        rmse,
+        half_width,
     )
 
     ch1, ch2 = st.columns(2, gap="medium")
@@ -827,23 +1197,59 @@ with tab_batch:
             "Required columns: `Followers`, `EngagementRate (%)`, `AdSpend (GBP)`, "
             "`ContentQuality`. Extra columns (including `ID`, `Timestamp` and `Notes`) "
             "are ignored by the model and kept in the download. Messy formatting is fine: "
-            "`%`, `£`, commas and followers in thousands are handled."
+            "`%`, `£`, commas, `k`/`K` suffixes and followers in thousands are handled."
         )
         uploaded = st.file_uploader(
             "Upload campaign CSV",
             type=["csv"],
-            help="Raw or messy formatting is fine: %, £, commas and followers in thousands are handled.",
+            help="Raw or messy formatting is fine: %, £, commas, k/K suffixes and followers in thousands are handled.",
         )
+        sample_bytes = get_sample_test_bytes()
+        btn_l, btn_r = st.columns([1.2, 2.8], vertical_alignment="center")
+        with btn_l:
+            if sample_bytes is not None and st.button(
+                "Load sample dataset",
+                icon=":material/dataset:",
+                width="stretch",
+                key="load_sample_btn",
+            ):
+                st.session_state["use_sample_csv"] = True
+        with btn_r:
+            if uploaded is None and st.session_state.get("use_sample_csv"):
+                if st.button("Clear sample", icon=":material/close:", key="clear_sample_btn"):
+                    st.session_state["use_sample_csv"] = False
+                    st.rerun()
 
-    if uploaded is None:
+    batch_bytes: bytes | None = None
+    batch_name = ""
+    if uploaded is not None:
+        batch_bytes = uploaded.getvalue()
+        batch_name = uploaded.name
+    elif st.session_state.get("use_sample_csv") and sample_bytes is not None:
+        batch_bytes = sample_bytes
+        batch_name = "messy_test_data.csv (sample)"
+
+    if batch_bytes is None:
         with st.container(border=True):
             st.markdown("**No file uploaded yet**")
             st.caption(
-                "Upload a CSV to clean the data, visualise predictions and download the "
-                "scored campaigns. A sample messy file is `messy_test_data.csv` in the project root."
+                "Upload a CSV or click **Load sample dataset** above to try batch cleaning, "
+                "visualisation, filtering and CSV download instantly."
+            )
+            template_csv = (
+                "ID,Followers,EngagementRate (%),AdSpend (GBP),ContentQuality\n"
+                '101,"85k","3.2%","£4,500",7.5\n'
+                '102,"140,000","2.1%","£6,200",6.0\n'
+            )
+            st.download_button(
+                "Download blank CSV template",
+                data=template_csv.encode("utf-8"),
+                file_name="campaign_template.csv",
+                mime="text/csv",
+                icon=":material/download:",
             )
     else:
-        outcome = score_batch(uploaded.getvalue())
+        outcome = score_batch(batch_bytes, source_name=batch_name)
 
         if "error" in outcome:
             st.error(outcome["error"], icon=":material/error:")
@@ -853,10 +1259,17 @@ with tab_batch:
                     + ", ".join(f"`{col}`" for col in outcome["found"])
                 )
         else:
+            result = outcome["result"]
+            total_predicted = int(result["Predicted sales (units)"].sum())
+            mean_prediction = float(result["Predicted sales (units)"].mean())
+
+            st.caption(f"Scored source: `{outcome['source_name']}`")
             with st.container(horizontal=True):
                 st.metric("Rows scored", f"{outcome['rows']:,}", border=True)
+                st.metric("Total predicted sales", f"{total_predicted:,}", border=True)
+                st.metric("Mean predicted sales", f"{mean_prediction:,.0f}", border=True)
                 st.metric(
-                    "Rows outside training range",
+                    "Outside training range",
                     f"{outcome['outside_count']:,}",
                     border=True,
                 )
@@ -878,9 +1291,6 @@ with tab_batch:
                     "All cleaned inputs fall within the training ranges; predictions are interpolations."
                 )
 
-            result = outcome["result"]
-            mean_prediction = float(result["Predicted sales (units)"].mean())
-
             chart_left, chart_right = st.columns(2, gap="medium")
             with chart_left:
                 with st.container(border=True):
@@ -901,22 +1311,41 @@ with tab_batch:
 
             with st.container(border=True):
                 st.markdown("**Predictions**")
+                row_filter = (
+                    st.segmented_control(
+                        "Filter rows",
+                        options=["All rows", "Outside range", "Has imputed values"],
+                        default="All rows",
+                        key="batch_row_filter",
+                    )
+                    or "All rows"
+                )
+                if row_filter == "Outside range":
+                    display_df = result[result["Outside training range"] == "Yes"]
+                elif row_filter == "Has imputed values":
+                    display_df = result[result["Imputed features"] > 0]
+                else:
+                    display_df = result
+
+                st.caption(f"Showing {len(display_df):,} of {len(result):,} rows.")
                 st.dataframe(
-                    result,
+                    display_df,
                     hide_index=True,
                     column_config={
                         "Predicted sales (units)": st.column_config.NumberColumn(format="%d"),
                         "Approx. low (units)": st.column_config.NumberColumn(format="%d"),
                         "Approx. high (units)": st.column_config.NumberColumn(format="%d"),
+                        "Imputed features": st.column_config.NumberColumn(format="%d"),
                     },
                 )
                 st.caption(
                     f"Blank/`None` feature cells were missing or invalid and imputed with "
-                    f"training medians during prediction. Approximate range columns are the "
-                    f"point estimate ± the cross-validated RMSE ({rmse:,.0f} units), clipped at 0."
+                    f"training medians during prediction. Approximate range columns use "
+                    f"±{outcome['clean_rmse']:,.0f} units for clean rows and "
+                    f"±{outcome['imputed_rmse']:,.0f} units for rows with imputed values, clipped at 0."
                 )
                 st.download_button(
-                    "Download predictions CSV",
+                    "Download full predictions CSV",
                     data=result.to_csv(index=False).encode("utf-8"),
                     file_name="campaign_sales_predictions.csv",
                     mime="text/csv",
@@ -998,23 +1427,48 @@ with tab_insights:
             )
 
     try:
-        scatter_df = get_training_scatter()
+        oof_df = get_oof_diagnostics()
     except Exception:
-        scatter_df = None
+        oof_df = None
 
     scatter_col, summary_col = st.columns([1.55, 1], gap="medium")
     with scatter_col:
         with st.container(border=True):
-            st.markdown("**Actual vs predicted sales**")
-            if scatter_df is not None:
-                render_chart(build_scatter_chart(scatter_df), height=320)
-                st.caption(
-                    "In-sample view on a random sample of up to 1,200 training campaigns; "
-                    "dashed line is perfect prediction. Use the CV metrics above as the "
-                    "out-of-sample benchmark."
+            st.markdown("**Out-of-fold diagnostics**")
+            diag_view = (
+                st.segmented_control(
+                    "Diagnostic view",
+                    options=[
+                        "Actual vs predicted",
+                        "Residuals vs predicted",
+                        "Residual distribution",
+                    ],
+                    default="Actual vs predicted",
+                    key="diag_view",
                 )
+                or "Actual vs predicted"
+            )
+            if oof_df is not None:
+                if diag_view == "Residuals vs predicted":
+                    render_chart(build_residual_scatter(oof_df), height=300)
+                    st.caption(
+                        "True 5-fold out-of-fold residuals (sample of 1,200 campaigns). "
+                        "Even vertical spread around 0 indicates homoscedastic, unbiased errors."
+                    )
+                elif diag_view == "Residual distribution":
+                    render_chart(build_residual_histogram(oof_df), height=300)
+                    st.caption(
+                        "Distribution of out-of-fold errors (Actual − Predicted). "
+                        "Symmetric bell shape centered near 0 supports the ±RMSE band."
+                    )
+                else:
+                    render_chart(build_scatter_chart(oof_df), height=300)
+                    st.caption(
+                        "True 5-fold out-of-fold predictions on a random sample of 1,200 "
+                        "training campaigns; dashed line is perfect prediction."
+                    )
             else:
-                st.caption("Training data not available for this chart.")
+                st.caption("Training data not available for out-of-fold diagnostics.")
     with summary_col:
         with st.container(border=True):
             st.markdown("**Model card**")
@@ -1030,6 +1484,55 @@ with tab_insights:
 - **scikit-learn:** {metrics['versions']['scikit-learn']}
 """
             )
+
+    benchmark = metrics.get("model_benchmark")
+    if benchmark:
+        st.space("small")
+        with st.container(border=True):
+            st.markdown("**Model benchmark — why Ridge?**")
+            render_chart(build_benchmark_chart(benchmark), height=290)
+            st.caption(
+                "All candidate models evaluated on the exact same 5-fold CV split. "
+                "Linear models tie at the top and outperform polynomial, HistGradientBoosting, "
+                "and Random Forest — confirming simple Ridge offers the best accuracy-to-interpretability trade-off."
+            )
+
+    diag_stats = metrics.get("residual_diagnostics")
+    if diag_stats:
+        st.space("small")
+        st.markdown("#### Uncertainty & imputation diagnostics")
+        with st.container(horizontal=True):
+            st.metric(
+                "±1 CV RMSE coverage",
+                f"{diag_stats['oof_coverage_pm_rmse_pct']:.1f}%",
+                border=True,
+            )
+            st.metric(
+                "90% empirical band",
+                f"±{diag_stats['oof_q90_abs_error']:,.0f} units",
+                border=True,
+            )
+            st.metric(
+                "Clean-row RMSE",
+                f"{diag_stats['clean_rows_rmse']:,.0f} units",
+                border=True,
+            )
+            st.metric(
+                "Imputed-row RMSE",
+                f"{diag_stats['imputed_rows_rmse']:,.0f} units",
+                border=True,
+            )
+        pct_wider = (
+            (diag_stats["imputed_rows_rmse"] / diag_stats["clean_rows_rmse"] - 1.0) * 100.0
+            if diag_stats["clean_rows_rmse"]
+            else 0.0
+        )
+        st.caption(
+            f"Campaigns with ≥1 imputed feature ({diag_stats['imputed_rows_count']:,} rows) "
+            f"have **{pct_wider:.1f}% higher RMSE** than complete rows "
+            f"({diag_stats['clean_rows_count']:,} rows). Both Single and Batch tabs widen "
+            "the uncertainty range automatically when imputation occurs."
+        )
 
     st.space("small")
     with st.container(border=True):
@@ -1053,7 +1556,7 @@ with tab_insights:
             },
         )
 
-    with st.expander("Fold details and alpha tuning results", icon=":material/tune:"):
+    with st.expander("Fold details, alpha tuning and quartile residuals", icon=":material/tune:"):
         st.markdown("**Fold-by-fold metrics**")
         st.dataframe(folds_df, hide_index=True)
         st.markdown("**Alpha tuning results**")
@@ -1074,6 +1577,25 @@ with tab_insights:
             },
         )
         st.caption(f"Selected alpha: {metrics['alpha']:g}")
+        if diag_stats and diag_stats.get("quartile_residual_std"):
+            st.markdown("**Residual stability by prediction quartile (homoscedasticity check)**")
+            q_df = pd.DataFrame(diag_stats["quartile_residual_std"]).rename(
+                columns={
+                    "quartile": "Quartile",
+                    "range_label": "Predicted range (units)",
+                    "count": "Rows",
+                    "mean_residual": "Mean residual",
+                    "std_residual": "Residual SD",
+                }
+            )
+            st.dataframe(
+                q_df,
+                hide_index=True,
+                column_config={
+                    "Mean residual": st.column_config.NumberColumn(format="%+.1f"),
+                    "Residual SD": st.column_config.NumberColumn(format=",.1f"),
+                },
+            )
 
     st.space("small")
     rules_col, limits_col = st.columns(2, gap="medium")

@@ -101,6 +101,122 @@
       "cv_rmse_std": 38.1293039509561
     }
   ],
+  "model_benchmark": [
+    {
+      "model": "Huber Regressor",
+      "rmse": 1998.5674722800272,
+      "rmse_std": 38.089571338419965,
+      "mae": 1591.7667858330976,
+      "r2": 0.49291773527068933,
+      "selected": false
+    },
+    {
+      "model": "Linear Regression (OLS)",
+      "rmse": 1998.5797148458591,
+      "rmse_std": 38.155801065707216,
+      "mae": 1591.6086480146282,
+      "r2": 0.49290910319542364,
+      "selected": false
+    },
+    {
+      "model": "Ridge (tuned)",
+      "rmse": 1998.5797148918177,
+      "rmse_std": 38.155800895674105,
+      "mae": 1591.6086483406375,
+      "r2": 0.49290910323040593,
+      "selected": true
+    },
+    {
+      "model": "Lasso (alpha=1.0)",
+      "rmse": 1998.581725302949,
+      "rmse_std": 38.15183513473025,
+      "mae": 1591.618045505662,
+      "r2": 0.49290848859491165,
+      "selected": false
+    },
+    {
+      "model": "ElasticNet (alpha=0.01)",
+      "rmse": 1998.605130623857,
+      "rmse_std": 38.14933957995064,
+      "mae": 1591.6284324956102,
+      "r2": 0.49289808037427063,
+      "selected": false
+    },
+    {
+      "model": "Ridge + Poly (deg 2)",
+      "rmse": 2001.118221910901,
+      "rmse_std": 38.05215105015365,
+      "mae": 1593.5258150706582,
+      "r2": 0.49162457989566877,
+      "selected": false
+    },
+    {
+      "model": "HistGradientBoosting",
+      "rmse": 2022.7301201953524,
+      "rmse_std": 32.20642446209568,
+      "mae": 1613.3274905710439,
+      "r2": 0.4806623308510276,
+      "selected": false
+    },
+    {
+      "model": "Random Forest",
+      "rmse": 2041.1568379199912,
+      "rmse_std": 35.859354885882006,
+      "mae": 1628.3160950095028,
+      "r2": 0.4711437426005031,
+      "selected": false
+    },
+    {
+      "model": "Dummy (mean baseline)",
+      "rmse": 2808.0530665708716,
+      "rmse_std": 29.478003977499785,
+      "mae": 2244.434256171875,
+      "r2": -0.00046138327508660204,
+      "selected": false
+    }
+  ],
+  "residual_diagnostics": {
+    "oof_residual_mean": -0.19371713023984194,
+    "oof_residual_std": 1998.9438972599312,
+    "oof_coverage_pm_rmse_pct": 68.22500000000001,
+    "oof_q90_abs_error": 3279.2637445703035,
+    "clean_rows_count": 7366,
+    "clean_rows_rmse": 1972.6522998627713,
+    "clean_rows_q90_abs_error": 3236.3383980396384,
+    "imputed_rows_count": 634,
+    "imputed_rows_rmse": 2282.3135520723336,
+    "imputed_rows_q90_abs_error": 3630.0631206315043,
+    "quartile_residual_std": [
+      {
+        "quartile": "Q1",
+        "range_label": "3,588\u20139,204",
+        "count": 2000,
+        "mean_residual": 5.5937144606255425,
+        "std_residual": 1964.9233133205646
+      },
+      {
+        "quartile": "Q2",
+        "range_label": "9,204\u201310,538",
+        "count": 2000,
+        "mean_residual": -0.4145267397619264,
+        "std_residual": 2009.1259233879662
+      },
+      {
+        "quartile": "Q3",
+        "range_label": "10,538\u201311,908",
+        "count": 2000,
+        "mean_residual": 27.774678990456334,
+        "std_residual": 2029.7223578863798
+      },
+      {
+        "quartile": "Q4",
+        "range_label": "11,908\u201317,553",
+        "count": 2000,
+        "mean_residual": -33.7287352322793,
+        "std_residual": 1992.9569922549836
+      }
+    ]
+  },
   "standardized_coefficients": {
     "Followers": 1496.6652583834482,
     "EngagementRate (%)": 232.30291287787327,
@@ -126,6 +242,12 @@
     "EngagementRate (%)": 2.799485563704541,
     "AdSpend (GBP)": 5006.147656175787,
     "ContentQuality": 5.468785501417298
+  },
+  "feature_means": {
+    "Followers": 100046.762875,
+    "EngagementRate (%)": 2.780767530888196,
+    "AdSpend (GBP)": 4996.182500470931,
+    "ContentQuality": 5.492416988978815
   },
   "feature_scales": {
     "Followers": 29640.738786249014,
@@ -168,5 +290,5 @@
     "numpy": "2.4.4",
     "joblib": "1.5.3"
   },
-  "generated_at_utc": "2026-12-25T05:12:42+00:00"
+  "generated_at_utc": "2026-12-25T05:27:14+00:00"
 }

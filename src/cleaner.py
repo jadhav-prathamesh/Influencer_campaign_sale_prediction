@@ -62,6 +62,19 @@ def _to_numeric(series: pd.Series, strip: tuple[str, ...] = ()) -> pd.Series:
     return pd.to_numeric(values, errors="coerce").astype("float64")
 
 
+def _parse_followers(series: pd.Series) -> pd.Series:
+    """Parse follower counts, supporting commas, trailing k/K, and values in thousands."""
+    values = series.astype("string").str.strip().str.replace(",", "", regex=False)
+    has_k_suffix = values.str.endswith(("k", "K"), na=False)
+    stripped = values.where(~has_k_suffix, values.str[:-1].str.strip())
+    numeric = pd.to_numeric(stripped, errors="coerce").astype("float64")
+    # Explicit k/K suffix (e.g. "85k" -> 85,000); otherwise treat 0 < x < 1,000 as thousands.
+    numeric = numeric.mask(has_k_suffix, numeric * 1_000.0)
+    implicit_thousands = (~has_k_suffix) & (numeric > 0) & (numeric < FOLLOWERS_THOUSANDS_CEILING)
+    numeric = numeric.mask(implicit_thousands, numeric * 1_000.0)
+    return numeric.mask((numeric <= 0) | (numeric > FOLLOWERS_MAX))
+
+
 def clean_campaign_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     """Clean the four campaign features and any known metadata columns.
 
@@ -71,11 +84,7 @@ def clean_campaign_dataframe(df: pd.DataFrame) -> pd.DataFrame:
     validate_required_columns(df)
     data = df.copy()
 
-    followers = _to_numeric(data["Followers"], strip=(",",))
-    thousands = (followers > 0) & (followers < FOLLOWERS_THOUSANDS_CEILING)
-    followers = followers.mask(thousands, followers * 1_000.0)
-    followers = followers.mask((followers <= 0) | (followers > FOLLOWERS_MAX))
-    data["Followers"] = followers
+    data["Followers"] = _parse_followers(data["Followers"])
 
     engagement = _to_numeric(data["EngagementRate (%)"], strip=("%",))
     data["EngagementRate (%)"] = engagement.mask(

@@ -183,3 +183,21 @@ def test_cleaner_does_not_mutate_input():
     before = df.copy(deep=True)
     clean_campaign_dataframe(df)
     pd.testing.assert_frame_equal(df, before)
+
+
+def test_followers_k_suffix_is_parsed_without_double_scaling():
+    df = pd.DataFrame(
+        {
+            "Followers": ["85k", "120K", "1.5k", "0.5k", "1,500k", "badk"],
+            "EngagementRate (%)": [2.0] * 6,
+            "AdSpend (GBP)": [5_000.0] * 6,
+            "ContentQuality": [5.0] * 6,
+        }
+    )
+    out = clean_campaign_dataframe(df)["Followers"]
+    assert out.iloc[0] == pytest.approx(85_000.0)
+    assert out.iloc[1] == pytest.approx(120_000.0)
+    assert out.iloc[2] == pytest.approx(1_500.0)
+    assert out.iloc[3] == pytest.approx(500.0)
+    assert pd.isna(out.iloc[4])  # 1,500,000 > FOLLOWERS_MAX
+    assert pd.isna(out.iloc[5])

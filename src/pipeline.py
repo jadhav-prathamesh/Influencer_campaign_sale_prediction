@@ -89,6 +89,34 @@ def raw_intercept(pipeline: Pipeline) -> float:
     )
 
 
+def feature_contributions(pipeline: Pipeline, raw_df: pd.DataFrame) -> dict:
+    """Decompose a single-row prediction into intercept + exact additive feature contributions.
+
+    Because the pipeline ends with StandardScaler -> Ridge, the sum of the
+    standardized intercept and every feature's contribution equals the raw
+    (unrounded, unclipped) model prediction exactly.
+    """
+    validate_required_columns(raw_df)
+    if len(raw_df) != 1:
+        raise ValueError("feature_contributions expects a single-row DataFrame.")
+    cleaned = pipeline.named_steps["cleaner"].transform(raw_df)
+    imputed = pipeline.named_steps["imputer"].transform(cleaned)
+    scaled = pipeline.named_steps["scaler"].transform(imputed)[0]
+    model = pipeline.named_steps["model"]
+    baseline = float(model.intercept_)
+    contributions = {
+        feature: float(coef * z_val)
+        for feature, coef, z_val in zip(CORE_FEATURES, model.coef_, scaled)
+    }
+    raw_prediction = float(baseline + sum(contributions.values()))
+    return {
+        "baseline": baseline,
+        "contributions": contributions,
+        "raw_prediction": raw_prediction,
+        "prediction": int(max(0, round(raw_prediction))),
+    }
+
+
 def predict_from_raw(pipeline: Pipeline, raw_df: pd.DataFrame) -> np.ndarray:
     """Predict sales units from raw (messy) campaign rows."""
     validate_required_columns(raw_df)
@@ -96,10 +124,10 @@ def predict_from_raw(pipeline: Pipeline, raw_df: pd.DataFrame) -> np.ndarray:
     return np.clip(np.round(predictions), 0, None).astype(int)
 
 
-def prediction_interval(prediction: float, rmse: float) -> tuple[int, int]:
-    """Approximate ±1 RMSE range, clipped at zero units."""
-    low = max(0, int(round(prediction - rmse)))
-    high = int(round(prediction + rmse))
+def prediction_interval(prediction: float, half_width: float) -> tuple[int, int]:
+    """Symmetric prediction interval clipped at zero units."""
+    low = max(0, int(round(prediction - half_width)))
+    high = int(round(prediction + half_width))
     return low, high
 
 
@@ -190,6 +218,7 @@ __all__ = [
     "load_metrics",
     "raw_coefficients",
     "raw_intercept",
+    "feature_contributions",
     "predict_from_raw",
     "prediction_interval",
     "check_input_ranges",

@@ -7,6 +7,7 @@ from src.pipeline import (
     batch_range_check,
     build_pipeline,
     check_input_ranges,
+    feature_contributions,
     predict_from_raw,
     prediction_interval,
     raw_coefficients,
@@ -232,3 +233,29 @@ def test_check_input_ranges_accepts_custom_ranges():
     assert len(warnings) == 1
     assert "Followers" in warnings[0]
     assert "50,000" in warnings[0]
+
+
+def test_feature_contributions_sum_exactly_to_prediction(fitted_pipeline):
+    row = pd.DataFrame(
+        [
+            {
+                "Followers": "140k",
+                "EngagementRate (%)": "3.5%",
+                "AdSpend (GBP)": "£7,200",
+                "ContentQuality": 8.0,
+            }
+        ]
+    )
+    decomp = feature_contributions(fitted_pipeline, row)
+    expected_raw = float(fitted_pipeline.predict(row)[0])
+    reconstructed = decomp["baseline"] + sum(decomp["contributions"].values())
+    assert set(decomp["contributions"]) == set(CORE_FEATURES)
+    assert reconstructed == pytest.approx(expected_raw, abs=1e-6)
+    assert decomp["raw_prediction"] == pytest.approx(expected_raw, abs=1e-6)
+    assert decomp["prediction"] == int(predict_from_raw(fitted_pipeline, row)[0])
+
+
+def test_feature_contributions_rejects_multi_row_input(fitted_pipeline):
+    df = make_training_frame(2)
+    with pytest.raises(ValueError, match="single-row"):
+        feature_contributions(fitted_pipeline, df)
