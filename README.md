@@ -43,7 +43,6 @@ The app uses a dark, Vercel-inspired theme (`.streamlit/config.toml`) and native
 ├── campaign_sales_predictions.csv
 ├── Influencer_Campaign_Sales_Prediction.ipynb
 ├── Influencer_Campaign_Sales_Prediction.pdf
-├── Approach document _ Predicting sales from campaign data (1).md
 ├── requirements.txt
 ├── pytest.ini
 └── .gitignore
