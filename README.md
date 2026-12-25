@@ -9,6 +9,7 @@
 [![Live App](https://img.shields.io/badge/Live%20App-Streamlit%20Cloud-0070f3?style=for-the-badge&logo=streamlit&logoColor=white)](https://influencer-campaign-sales.streamlit.app)
 [![Tests](https://github.com/jadhav-prathamesh/Influencer_campaign_sale_prediction/actions/workflows/ci.yml/badge.svg?style=for-the-badge)](https://github.com/jadhav-prathamesh/Influencer_campaign_sale_prediction/actions/workflows/ci.yml)
 [![Coverage](https://img.shields.io/badge/src%20coverage-99%25%20(36%20tests)-50e3c2?style=for-the-badge)](tests/)
+[![Explore the diagram](https://img.shields.io/badge/Explore%20the%20diagram-GitDiagram-8b5cf6?style=for-the-badge&logo=mermaid&logoColor=white)](https://gitdiagram.com/jadhav-prathamesh/Influencer_campaign_sale_prediction)
 [![Python](https://img.shields.io/badge/Python-3.13-3776AB?style=for-the-badge&logo=python&logoColor=white)](https://www.python.org/)
 [![scikit-learn](https://img.shields.io/badge/scikit--learn-1.8.0-F7931E?style=for-the-badge&logo=scikitlearn&logoColor=white)](https://scikit-learn.org/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-50e3c2?style=for-the-badge)](LICENSE)
@@ -25,6 +26,14 @@
 [☁️ **Deploy**](#-deploy-to-streamlit-community-cloud)
 
 </div>
+
+---
+
+## 🎯 The Problem
+
+Marketing teams evaluating influencer campaigns frequently receive **messy spreadsheets** — `%` symbols in engagement rates, `£` and commas in ad spend, follower counts inconsistently entered in thousands (`85` or `85k` vs. `85,000`), negative/corrupted outliers, and missing values. Running ad-hoc notebook scripts risks **data leakage**, **silent extrapolation**, and **point-only estimates with no uncertainty range**.
+
+This project packages the full cleaning, imputation, scaling, and Ridge regression workflow into a **single reproducible scikit-learn pipeline** exposed through a **3-tab Streamlit dashboard** with calibrated uncertainty bands and transparent diagnostics.
 
 ---
 
@@ -66,26 +75,32 @@ Inspect 5-fold CV RMSE consistency, standardized feature importance, **true out-
 
 ```mermaid
 flowchart TB
-    User(["Campaign Analyst"])
-    TrainCSV[("messy_train_data.csv<br/>(8,000 rows)")]
-    TestCSV[("Uploaded CSV<br/>e.g. messy_test_data.csv")]
-    Notebook["Jupyter Notebook<br/>(EDA & Experiments)"]
+    classDef actor fill:#1d4ed8,stroke:#93c5fd,color:#ffffff,stroke-width:2px
+    classDef data fill:#0f766e,stroke:#5eead4,color:#ffffff,stroke-width:1.5px
+    classDef code fill:#6d28d9,stroke:#c4b5fd,color:#ffffff,stroke-width:1.5px
+    classDef artifact fill:#0369a1,stroke:#7dd3fc,color:#ffffff,stroke-width:2px
+    classDef ui fill:#1e40af,stroke:#60a5fa,color:#ffffff,stroke-width:1.5px
+
+    User(["Campaign Analyst"]):::actor
+    TrainCSV[("messy_train_data.csv<br/>8,000 rows")]:::data
+    TestCSV[("Uploaded CSV<br/>e.g. messy_test_data.csv")]:::data
+    Notebook["Jupyter Notebook<br/>EDA & Experiments"]:::code
 
     subgraph Training["Training & Evaluation"]
-        TrainPy["train.py<br/>5-fold GridSearchCV"]
-        Cleaner["src/cleaner.py<br/>CampaignDataCleaner"]
-        Pipeline["src/pipeline.py<br/>Pipeline & Guard Rails"]
+        TrainPy["train.py<br/>5-fold GridSearchCV"]:::code
+        Cleaner["src/cleaner.py<br/>CampaignDataCleaner"]:::code
+        Pipeline["src/pipeline.py<br/>Pipeline & Guard Rails"]:::code
     end
 
     subgraph Artifacts["Versioned Artifacts"]
-        ModelFile[("model.joblib<br/>Fitted Pipeline")]
-        MetricsFile[("metrics.json<br/>CV Metrics & Metadata")]
+        ModelFile[("model.joblib<br/>Fitted Pipeline")]:::artifact
+        MetricsFile[("metrics.json<br/>CV Metrics & Diagnostics")]:::artifact
     end
 
     subgraph App["Streamlit Dashboard (app.py)"]
-        Tab1["Single Prediction<br/>+ Sensitivity Bands"]
-        Tab2["Batch Predictions<br/>+ CSV Download"]
-        Tab3["Model Insights<br/>+ Model Card"]
+        Tab1["Single Prediction<br/>Breakdown & Bands"]:::ui
+        Tab2["Batch Predictions<br/>Filters & CSV Download"]:::ui
+        Tab3["Model Insights<br/>OOF Diagnostics & Card"]:::ui
     end
 
     Notebook -.->|informs design| TrainPy
@@ -103,18 +118,6 @@ flowchart TB
     MetricsFile --> App
     Cleaner --> App
     Pipeline --> App
-
-    style User fill:#0f2744,stroke:#3291ff,color:#ededed,stroke-width:2px
-    style TrainCSV fill:#111827,stroke:#50e3c2,color:#ededed
-    style TestCSV fill:#111827,stroke:#50e3c2,color:#ededed
-    style ModelFile fill:#0f2744,stroke:#50e3c2,color:#ededed
-    style MetricsFile fill:#0f2744,stroke:#50e3c2,color:#ededed
-    style TrainPy fill:#1a1a2e,stroke:#8b5cf6,color:#ededed
-    style Cleaner fill:#1a1a2e,stroke:#8b5cf6,color:#ededed
-    style Pipeline fill:#1a1a2e,stroke:#8b5cf6,color:#ededed
-    style Tab1 fill:#0a192f,stroke:#0070f3,color:#ededed
-    style Tab2 fill:#0a192f,stroke:#0070f3,color:#ededed
-    style Tab3 fill:#0a192f,stroke:#0070f3,color:#ededed
 ```
 
 ### Leakage-Free ML Pipeline
@@ -123,21 +126,19 @@ Every preprocessing step that learns from data lives **inside** the scikit-learn
 
 ```mermaid
 flowchart LR
-    Raw["Raw Input<br/>(messy CSV / form)"]
-    Clean["CampaignDataCleaner<br/>strip %, £, commas<br/>scale followers &lt; 1k<br/>mask impossible → NaN"]
-    Impute["SimpleImputer<br/>strategy = 'median'"]
-    Scale["StandardScaler<br/>zero mean, unit var"]
-    Ridge["Ridge Regression<br/>alpha = 0.001"]
-    Out["Prediction Output<br/>clipped ≥ 0 units<br/>± CV RMSE band<br/>range warnings"]
+    classDef input fill:#334155,stroke:#94a3b8,color:#ffffff,stroke-width:1.5px
+    classDef step fill:#1d4ed8,stroke:#93c5fd,color:#ffffff,stroke-width:1.5px
+    classDef model fill:#0f766e,stroke:#5eead4,color:#ffffff,stroke-width:2px
+    classDef output fill:#047857,stroke:#6ee7b7,color:#ffffff,stroke-width:1.5px
+
+    Raw["Raw Input<br/>messy CSV / form"]:::input
+    Clean["CampaignDataCleaner<br/>strip %, £, commas, k/K<br/>scale followers &lt; 1k<br/>mask invalid → NaN"]:::step
+    Impute["SimpleImputer<br/>strategy = median"]:::step
+    Scale["StandardScaler<br/>zero mean, unit var"]:::step
+    Ridge["Ridge Regression<br/>alpha = 0.001"]:::model
+    Out["Prediction Output<br/>clipped ≥ 0 units<br/>68% / 90% bands<br/>range warnings"]:::output
 
     Raw --> Clean --> Impute --> Scale --> Ridge --> Out
-
-    style Raw fill:#111111,stroke:#a1a1aa,color:#ededed
-    style Clean fill:#0f2744,stroke:#3291ff,color:#ededed
-    style Impute fill:#0f2744,stroke:#3291ff,color:#ededed
-    style Scale fill:#0f2744,stroke:#3291ff,color:#ededed
-    style Ridge fill:#123f73,stroke:#50e3c2,color:#ededed,stroke-width:2px
-    style Out fill:#0a2e25,stroke:#50e3c2,color:#ededed
 ```
 
 ---
@@ -244,6 +245,8 @@ All candidates were evaluated on the exact same 5-fold CV split in [`train.py`](
 │   └── test_pipeline.py                # Pipeline, decomposition, intercept & range tests
 ├── app.py                              # Streamlit dashboard (3 tabs + Altair visualisations)
 ├── train.py                            # 5-fold CV Ridge training → writes artifacts
+├── Dockerfile                          # Container build (Python 3.13-slim, non-root, port 8501)
+├── .dockerignore                       # Excludes dev/docs/tests from image context
 ├── model.joblib                        # Fitted scikit-learn pipeline (generated)
 ├── metrics.json                        # CV metrics, coefficients & metadata (generated)
 ├── messy_train_data.csv                # Training dataset (8,000 campaigns)
@@ -297,6 +300,46 @@ Open the URL printed in the terminal (default: `http://localhost:8501`).
 pytest -v
 ```
 
+### 5. Run with Docker *(optional)*
+
+```powershell
+docker build -t influencer-sales-app .
+docker run --rm -p 8501:8501 influencer-sales-app
+```
+
+> *Note:* The `Dockerfile` was added for containerized deployment; Docker is not installed on the authoring machine, so verify `docker build` in a Docker-enabled environment.
+
+### Python Usage Example
+
+```python
+import pandas as pd
+from src.pipeline import load_model, predict_from_raw, feature_contributions
+
+model = load_model()
+raw = pd.DataFrame([{
+    "Followers": "85k",
+    "EngagementRate (%)": "3.2%",
+    "AdSpend (GBP)": "£4,500",
+    "ContentQuality": 7.5,
+}])
+
+pred = predict_from_raw(model, raw)[0]
+breakdown = feature_contributions(model, raw)
+print(f"Predicted: {pred:,} units (baseline: {breakdown['baseline']:,.0f})")
+```
+
+## 🔧 Configuration
+
+No API keys, database credentials, or secrets are required.
+
+| Setting / Env Var | Default | Purpose |
+| :--- | :--- | :--- |
+| `.streamlit/config.toml` | Dark theme (`#0070f3` accent) | UI colors, fonts, borders, chart palettes |
+| `STREAMLIT_SERVER_PORT` | `8501` | Port exposed by Streamlit / Docker container |
+| `STREAMLIT_SERVER_HEADLESS` | `true` *(in Docker)* | Disable browser auto-open in containers |
+| `STREAMLIT_SERVER_ADDRESS` | `0.0.0.0` *(in Docker)* | Bind address inside container |
+| `STREAMLIT_BROWSER_GATHER_USAGE_STATS` | `false` *(in Docker)* | Disable Streamlit telemetry |
+
 ---
 
 <details>
@@ -339,7 +382,7 @@ To deploy your own copy:
 
 **If you found this project useful, consider giving it a ⭐ on GitHub!**
 
-Licensed under the [Apache License 2.0](LICENSE) · Built by [Prathamesh Jadhav](https://github.com/jadhav-prathamesh)
+Licensed under the [Apache License 2.0](LICENSE) · Built by [Prathamesh Jadhav](https://github.com/jadhav-prathamesh) · [LinkedIn](https://www.linkedin.com/in/prathmesh--jadhav)
 
 <img src="https://capsule-render.vercel.app/api?type=waving&color=0:0070f3,55:0f2744,100:000000&height=90&section=footer" width="100%" alt="Footer Wave"/>
 
