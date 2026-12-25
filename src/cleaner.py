@@ -122,7 +122,6 @@ class CampaignDataCleaner(BaseEstimator, TransformerMixin):
 
     def transform(self, X: pd.DataFrame) -> pd.DataFrame:
         features = self._features()
-        validate_required_columns(X)
         validate_required_columns(X, features)
         cleaned = clean_campaign_dataframe(X)
         return cleaned[features].astype("float64").reset_index(drop=True)

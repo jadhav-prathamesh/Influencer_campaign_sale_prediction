@@ -120,7 +120,7 @@
     "ContentQuality": 14.482828506076551
   },
   "intercept_standardized_space": 10544.674375,
-  "intercept_raw_space": -12.799513869935254,
+  "intercept_raw_space": -10.83783047857105,
   "imputer_medians": {
     "Followers": 99951.0,
     "EngagementRate (%)": 2.799485563704541,
@@ -168,5 +168,5 @@
     "numpy": "2.4.4",
     "joblib": "1.5.3"
   },
-  "generated_at_utc": "2026-12-23T17:40:31+00:00"
+  "generated_at_utc": "2026-12-25T05:12:42+00:00"
 }

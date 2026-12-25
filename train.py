@@ -25,6 +25,7 @@ from src.pipeline import (
     TRAINING_RANGES,
     build_pipeline,
     raw_coefficients,
+    raw_intercept,
 )
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -122,10 +123,7 @@ def main() -> None:
         feature: float(value)
         for feature, value in zip(CORE_FEATURES, imputer.statistics_)
     }
-    raw_intercept = float(
-        model.intercept_
-        - sum(raw_coefs[f] * imputer_medians[f] for f in CORE_FEATURES)
-    )
+    intercept_raw = raw_intercept(pipeline)
 
     cleaned_train = clean_campaign_dataframe(train_raw)
     cleaned_missing = {
@@ -152,7 +150,7 @@ def main() -> None:
         "raw_coefficients": raw_coefs,
         "relative_importance_pct": relative_importance,
         "intercept_standardized_space": float(model.intercept_),
-        "intercept_raw_space": raw_intercept,
+        "intercept_raw_space": intercept_raw,
         "imputer_medians": imputer_medians,
         "feature_scales": {
             feature: float(scale)

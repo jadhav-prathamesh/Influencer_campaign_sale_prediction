@@ -21,6 +21,7 @@ from src.pipeline import (
     predict_from_raw,
     prediction_interval,
     raw_coefficients,
+    raw_intercept,
 )
 
 __all__ = [
@@ -36,6 +37,7 @@ __all__ = [
     "DISPLAY_NAMES",
     "build_pipeline",
     "raw_coefficients",
+    "raw_intercept",
     "check_input_ranges",
     "batch_range_check",
     "load_model",

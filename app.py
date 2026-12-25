@@ -12,6 +12,7 @@ import streamlit as st
 
 from src.cleaner import (
     CORE_FEATURES,
+    FOLLOWERS_THOUSANDS_CEILING,
     TARGET,
     MissingColumnsError,
     clean_campaign_dataframe,
@@ -107,12 +108,18 @@ def score_batch(file_bytes: bytes) -> dict:
     model = get_model()
     metrics = get_metrics()
     rmse = float(metrics["cv_rmse"])
+    active_ranges = {
+        feature: (float(bounds[0]), float(bounds[1]))
+        for feature, bounds in metrics["training_ranges"].items()
+    }
 
     cleaned = clean_campaign_dataframe(raw)
     predictions = predict_from_raw(model, raw)
     low = np.maximum(0, np.round(predictions - rmse)).astype(int)
     high = np.round(predictions + rmse).astype(int)
-    outside, range_warnings = batch_range_check(raw)
+    outside, range_warnings = batch_range_check(
+        cleaned, already_cleaned=True, ranges=active_ranges
+    )
 
     result = pd.DataFrame(index=raw.index)
     if "ID" in raw.columns:
@@ -123,6 +130,9 @@ def score_batch(file_bytes: bytes) -> dict:
     result["Approx. low (units)"] = low
     result["Approx. high (units)"] = high
     result["Outside training range"] = np.where(outside, "Yes", "No")
+    for col in raw.columns:
+        if col not in CORE_FEATURES and col != "ID" and col not in result.columns:
+            result[col] = raw[col]
 
     imputed = {
         DISPLAY_NAMES[feature]: int(cleaned[feature].isna().sum())
@@ -233,6 +243,7 @@ def build_sensitivity_chart(
     x_axis = alt.Axis(
         title=x_title,
         format="~s",
+        tickCount=6,
         grid=False,
         labelColor=MUTED,
         titleColor=MUTED,
@@ -663,27 +674,45 @@ with tab_single:
             "values are treated as missing and imputed with training medians."
         )
 
-    raw_single = pd.DataFrame(
-        [
-            {
-                "Followers": float(followers),
-                "EngagementRate (%)": float(engagement),
-                "AdSpend (GBP)": float(ad_spend),
-                "ContentQuality": float(quality),
-            }
-        ]
-    )
+    raw_values = {
+        "Followers": float(followers),
+        "EngagementRate (%)": float(engagement),
+        "AdSpend (GBP)": float(ad_spend),
+        "ContentQuality": float(quality),
+    }
+    raw_single = pd.DataFrame([raw_values])
+    cleaned_single = clean_campaign_dataframe(raw_single)
     prediction = int(predict_from_raw(model, raw_single)[0])
     low, high = prediction_interval(prediction, rmse)
-    range_warnings = check_input_ranges(
-        {
-            "Followers": float(followers),
-            "EngagementRate (%)": float(engagement),
-            "AdSpend (GBP)": float(ad_spend),
-            "ContentQuality": float(quality),
-        }
-    )
 
+    imputer_medians = metrics["imputer_medians"]
+    cleaning_notes: list[str] = []
+    if 0 < raw_values["Followers"] < FOLLOWERS_THOUSANDS_CEILING:
+        cleaning_notes.append(
+            f"Followers = {raw_values['Followers']:,.0f} was treated as recorded in thousands "
+            f"({cleaned_single.loc[0, 'Followers']:,.0f})."
+        )
+    for feature in CORE_FEATURES:
+        if pd.isna(cleaned_single.loc[0, feature]):
+            cleaning_notes.append(
+                f"{DISPLAY_NAMES[feature]} = {format_feature_value(feature, raw_values[feature])} "
+                "is outside the valid cleaning bounds and was replaced with the training median "
+                f"({format_feature_value(feature, float(imputer_medians[feature]))})."
+            )
+
+    cleaned_values = {
+        feature: float(cleaned_single.loc[0, feature])
+        for feature in CORE_FEATURES
+        if pd.notna(cleaned_single.loc[0, feature])
+    }
+    active_ranges = {
+        feature: (float(bounds[0]), float(bounds[1]))
+        for feature, bounds in training_ranges.items()
+    }
+    range_warnings = check_input_ranges(cleaned_values, ranges=active_ranges)
+
+    for message in cleaning_notes:
+        st.info(message, icon=":material/info:")
     if range_warnings:
         for message in range_warnings:
             st.warning(message, icon=":material/warning:")
@@ -720,8 +749,6 @@ with tab_single:
         "holding the other inputs fixed. The shaded band is the approximate ±CV RMSE range."
     )
 
-    cleaned_single = clean_campaign_dataframe(raw_single)
-    imputer_medians = metrics["imputer_medians"]
     effective_row = cleaned_single[CORE_FEATURES].fillna(
         pd.Series(imputer_medians)
     ).iloc[0]
@@ -798,8 +825,8 @@ with tab_batch:
         st.markdown("**Score a messy CSV**")
         st.caption(
             "Required columns: `Followers`, `EngagementRate (%)`, `AdSpend (GBP)`, "
-            "`ContentQuality`. Extra columns such as `ID` are kept in the download; "
-            "`Timestamp` and `Notes` are ignored. Messy formatting is fine: "
+            "`ContentQuality`. Extra columns (including `ID`, `Timestamp` and `Notes`) "
+            "are ignored by the model and kept in the download. Messy formatting is fine: "
             "`%`, `£`, commas and followers in thousands are handled."
         )
         uploaded = st.file_uploader(
@@ -884,8 +911,9 @@ with tab_batch:
                     },
                 )
                 st.caption(
-                    f"Approximate range columns are the point estimate ± the cross-validated "
-                    f"RMSE ({rmse:,.0f} units). Bounds are clipped at 0 units."
+                    f"Blank/`None` feature cells were missing or invalid and imputed with "
+                    f"training medians during prediction. Approximate range columns are the "
+                    f"point estimate ± the cross-validated RMSE ({rmse:,.0f} units), clipped at 0."
                 )
                 st.download_button(
                     "Download predictions CSV",

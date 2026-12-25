@@ -75,6 +75,20 @@ def raw_coefficients(pipeline: Pipeline) -> dict[str, float]:
     }
 
 
+def raw_intercept(pipeline: Pipeline) -> float:
+    """Convert the standardized Ridge intercept back to raw input units."""
+    model = pipeline.named_steps["model"]
+    scaler = pipeline.named_steps["scaler"]
+    coefs = raw_coefficients(pipeline)
+    return float(
+        model.intercept_
+        - sum(
+            coefs[feature] * mean
+            for feature, mean in zip(CORE_FEATURES, scaler.mean_)
+        )
+    )
+
+
 def predict_from_raw(pipeline: Pipeline, raw_df: pd.DataFrame) -> np.ndarray:
     """Predict sales units from raw (messy) campaign rows."""
     validate_required_columns(raw_df)
@@ -99,10 +113,14 @@ def format_feature_value(feature: str, value: float) -> str:
     return f"{value:.1f}"
 
 
-def check_input_ranges(values: Mapping[str, float]) -> list[str]:
+def check_input_ranges(
+    values: Mapping[str, float],
+    ranges: Mapping[str, tuple[float, float]] | None = None,
+) -> list[str]:
     """Return human-readable warnings for single inputs outside training ranges."""
+    active_ranges = TRAINING_RANGES if ranges is None else ranges
     warnings: list[str] = []
-    for feature, (low, high) in TRAINING_RANGES.items():
+    for feature, (low, high) in active_ranges.items():
         value = values.get(feature)
         if value is None or pd.isna(value):
             continue
@@ -123,16 +141,22 @@ def check_input_ranges(values: Mapping[str, float]) -> list[str]:
     return warnings
 
 
-def batch_range_check(df: pd.DataFrame) -> tuple[pd.Series, list[str]]:
+def batch_range_check(
+    df: pd.DataFrame,
+    *,
+    already_cleaned: bool = False,
+    ranges: Mapping[str, tuple[float, float]] | None = None,
+) -> tuple[pd.Series, list[str]]:
     """Flag rows outside training ranges after cleaning.
 
     Returns a boolean Series aligned to df.index and per-feature warnings.
     """
-    cleaned = clean_campaign_dataframe(df)
+    cleaned = df if already_cleaned else clean_campaign_dataframe(df)
+    active_ranges = TRAINING_RANGES if ranges is None else ranges
     any_outside = pd.Series(False, index=df.index)
     warnings: list[str] = []
 
-    for feature, (low, high) in TRAINING_RANGES.items():
+    for feature, (low, high) in active_ranges.items():
         values = cleaned[feature]
         below = values < low
         above = values > high
@@ -165,6 +189,7 @@ __all__ = [
     "load_model",
     "load_metrics",
     "raw_coefficients",
+    "raw_intercept",
     "predict_from_raw",
     "prediction_interval",
     "check_input_ranges",

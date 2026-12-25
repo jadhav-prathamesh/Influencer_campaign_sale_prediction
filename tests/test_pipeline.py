@@ -2,7 +2,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from src.cleaner import CORE_FEATURES, MissingColumnsError
+from src.cleaner import CORE_FEATURES, MissingColumnsError, clean_campaign_dataframe
 from src.pipeline import (
     batch_range_check,
     build_pipeline,
@@ -10,6 +10,7 @@ from src.pipeline import (
     predict_from_raw,
     prediction_interval,
     raw_coefficients,
+    raw_intercept,
 )
 
 
@@ -179,3 +180,55 @@ def test_batch_range_check_uses_cleaned_values():
     assert len(warnings) == 1
     assert "Ad spend" in warnings[0]
     assert "1 row(s) below" in warnings[0]
+
+    cleaned = clean_campaign_dataframe(df)
+    outside_precleaned, warnings_precleaned = batch_range_check(
+        cleaned, already_cleaned=True
+    )
+    assert outside_precleaned.tolist() == outside.tolist()
+    assert warnings_precleaned == warnings
+
+
+def test_raw_intercept_reconstructs_pipeline_prediction_on_skewed_data():
+    df = pd.DataFrame(
+        {
+            "Followers": [20_000.0] * 8 + [200_000.0] * 2,
+            "EngagementRate (%)": [1.0, 1.2, 1.1, 1.3, 1.0, 1.5, 1.2, 1.4, 4.8, 5.0],
+            "AdSpend (GBP)": [1_000.0] * 7 + [2_000.0, 8_000.0, 10_000.0],
+            "ContentQuality": [2.0] * 8 + [9.0, 10.0],
+        }
+    )
+    y = (
+        1000
+        + 0.05 * df["Followers"]
+        + 200 * df["EngagementRate (%)"]
+        + 0.8 * df["AdSpend (GBP)"]
+        + 150 * df["ContentQuality"]
+    )
+    pipe = build_pipeline(alpha=0.1).fit(df, y)
+    coefs = raw_coefficients(pipe)
+    intercept = raw_intercept(pipe)
+
+    sample = df.iloc[[0, 9]]
+    expected = pipe.predict(sample)
+    manual = intercept + sum(coefs[f] * sample[f].to_numpy() for f in CORE_FEATURES)
+    assert manual == pytest.approx(expected, abs=1e-6)
+
+
+def test_check_input_ranges_accepts_custom_ranges():
+    custom_ranges = {
+        "Followers": (50_000.0, 100_000.0),
+        "EngagementRate (%)": (1.0, 3.0),
+        "AdSpend (GBP)": (2_000.0, 6_000.0),
+        "ContentQuality": (3.0, 8.0),
+    }
+    values = {
+        "Followers": 40_000.0,
+        "EngagementRate (%)": 2.0,
+        "AdSpend (GBP)": 5_000.0,
+        "ContentQuality": 5.0,
+    }
+    warnings = check_input_ranges(values, ranges=custom_ranges)
+    assert len(warnings) == 1
+    assert "Followers" in warnings[0]
+    assert "50,000" in warnings[0]
