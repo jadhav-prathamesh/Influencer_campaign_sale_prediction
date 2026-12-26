@@ -1,7 +1,11 @@
 <div align="center">
 
 <!-- Header Banner -->
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:000000,45:0f2744,100:0070f3&height=180&section=header&text=Influencer%20Campaign%20Sales%20Prediction&fontSize=34&fontColor=ededed&fontAlignY=38&desc=End-to-End%20ML%20Pipeline%20%C2%B7%20Cross-Validated%20Ridge%20Regression%20%C2%B7%20Streamlit%20Dashboard&descSize=14&descColor=50e3c2&descAlignY=62" width="100%" alt="Influencer Campaign Sales Prediction Banner"/>
+<img src="assets/banner.svg" width="100%" alt="Influencer Campaign Sales Prediction Banner"/>
+
+<br/>
+
+<img src="https://readme-typing-svg.demolab.com?font=Fira+Code&weight=600&size=22&pause=1000&color=3291FF&center=true&vCenter=true&width=680&height=44&lines=Messy%20Campaign%20CSVs%20-%3E%20Calibrated%20Predictions;9-Model%20CV%20Benchmark%20%C2%B7%2068%25%20%2F%2090%25%20Bands;36%20Passing%20Tests%20%C2%B7%2099%25%20src%2F%20Coverage" alt="Influencer Campaign Sales Prediction Typing Animation"/>
 
 <br/>
 
@@ -384,6 +388,6 @@ To deploy your own copy:
 
 Licensed under the [Apache License 2.0](LICENSE) · Built by [Prathamesh Jadhav](https://github.com/jadhav-prathamesh) · [LinkedIn](https://www.linkedin.com/in/prathmesh--jadhav)
 
-<img src="https://capsule-render.vercel.app/api?type=waving&color=0:0070f3,55:0f2744,100:000000&height=90&section=footer" width="100%" alt="Footer Wave"/>
+<sub><em>Leakage-free preprocessing · calibrated intervals · live on Streamlit Cloud.</em></sub>
 
 </div>

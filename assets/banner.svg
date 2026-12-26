@@ -1,0 +1,58 @@
+<svg width="900" height="190" viewBox="0 0 900 190" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="900" y2="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#090d16"/>
+      <stop offset="55%" stop-color="#0f2744"/>
+      <stop offset="100%" stop-color="#0c4a6e"/>
+    </linearGradient>
+    <linearGradient id="borderGrad" x1="0" y1="0" x2="900" y2="190" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3291ff" stop-opacity="0.75"/>
+      <stop offset="50%" stop-color="#ffffff" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#3291ff" stop-opacity="0.65"/>
+    </linearGradient>
+    <linearGradient id="waveGrad" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#3291ff" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#50e3c2" stop-opacity="0.06"/>
+    </linearGradient>
+    <pattern id="dots" x="0" y="0" width="24" height="24" patternUnits="userSpaceOnUse">
+      <circle cx="2" cy="2" r="1" fill="#ffffff" fill-opacity="0.08"/>
+    </pattern>
+    <clipPath id="cardClip">
+      <rect x="2" y="2" width="896" height="186" rx="16"/>
+    </clipPath>
+  </defs>
+
+  <g clip-path="url(#cardClip)">
+    <rect x="2" y="2" width="896" height="186" rx="16" fill="url(#bgGrad)"/>
+    <rect x="2" y="2" width="896" height="186" rx="16" fill="url(#dots)"/>
+
+    <!-- Ambient glow orbs -->
+    <circle cx="790" cy="40" r="120" fill="#3291ff" fill-opacity="0.14">
+      <animate attributeName="r" values="110;135;110" dur="8s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="110" cy="170" r="95" fill="#50e3c2" fill-opacity="0.12">
+      <animate attributeName="r" values="90;112;90" dur="10s" repeatCount="indefinite"/>
+    </circle>
+
+    <!-- Animated subtle bottom wave -->
+    <path d="M 0 148 Q 225 126 450 148 T 900 142 L 900 190 L 0 190 Z" fill="url(#waveGrad)">
+      <animate attributeName="d" dur="12s" repeatCount="indefinite"
+        values="M 0 148 Q 225 126 450 148 T 900 142 L 900 190 L 0 190 Z;
+                M 0 142 Q 225 162 450 140 T 900 152 L 900 190 L 0 190 Z;
+                M 0 148 Q 225 126 450 148 T 900 142 L 900 190 L 0 190 Z"/>
+    </path>
+  </g>
+
+  <rect x="2" y="2" width="896" height="186" rx="16" stroke="url(#borderGrad)" stroke-width="1.5"/>
+
+  <!-- Status pill -->
+  <rect x="44" y="34" width="310" height="26" rx="13" fill="#3291ff" fill-opacity="0.18" stroke="#3291ff" stroke-opacity="0.55" stroke-width="1"/>
+  <circle cx="60" cy="47" r="4" fill="#3291ff">
+    <animate attributeName="opacity" values="1;0.35;1" dur="2.2s" repeatCount="indefinite"/>
+  </circle>
+  <text x="72" y="51.5" fill="#50e3c2" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" font-weight="600" letter-spacing="0.4">STREAMLIT · SCIKIT-LEARN · 36 TESTS</text>
+
+  <!-- Title & Subtitle -->
+  <text x="44" y="103" fill="#f8fafc" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="33" font-weight="700" letter-spacing="-0.4">Influencer Campaign Sales Prediction</text>
+  <text x="44" y="138" fill="#cbd5e1" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="15.5" font-weight="400">Leakage-free Ridge pipeline · 9-model CV benchmark · 3-tab Streamlit app</text>
+</svg>
